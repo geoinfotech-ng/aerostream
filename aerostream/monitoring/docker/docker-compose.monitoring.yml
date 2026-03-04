@@ -1,0 +1,119 @@
+###############################################
+# AeroStream – Monitoring Stack
+#
+# Start with:
+#   docker compose -f docker-compose.monitoring.yml up -d
+#
+# Prometheus : http://VM_IP:9090
+# Grafana    : http://VM_IP:3000  (admin / admin)
+# Node Exp.  : http://VM_IP:9100/metrics
+###############################################
+
+version: "3.9"
+
+services:
+  # ── Prometheus ─────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: aerostream-prometheus
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=15d"
+      - "--web.enable-lifecycle"
+      - "--web.console.libraries=/usr/share/prometheus/console_libraries"
+      - "--web.console.templates=/usr/share/prometheus/consoles"
+    volumes:
+      - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - monitoring
+    labels:
+      app: aerostream
+      component: monitoring
+
+  # ── Grafana ────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: aerostream-grafana
+    restart: unless-stopped
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/aerostream-dashboard.json
+    volumes:
+      - ../grafana/datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ../grafana/dashboard.yml:/etc/grafana/provisioning/dashboards/dashboard.yml:ro
+      - ../grafana/aerostream-dashboard.json:/var/lib/grafana/dashboards/aerostream-dashboard.json:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - monitoring
+    labels:
+      app: aerostream
+      component: monitoring
+
+  # ── Node Exporter (VM metrics) ─────────────────────────────
+  node-exporter:
+    image: prom/node-exporter:v1.8.1
+    container_name: aerostream-node-exporter
+    restart: unless-stopped
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--path.rootfs=/rootfs"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    ports:
+      - "9100:9100"
+    pid: host
+    networks:
+      - monitoring
+    labels:
+      app: aerostream
+      component: monitoring
+
+  # ── cAdvisor (container metrics) ───────────────────────────
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: aerostream-cadvisor
+    restart: unless-stopped
+    privileged: true
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    ports:
+      - "8080:8080"
+    devices:
+      - /dev/kmsg
+    networks:
+      - monitoring
+    labels:
+      app: aerostream
+      component: monitoring
+
+networks:
+  monitoring:
+    name: aerostream-monitoring
+    driver: bridge
+
+volumes:
+  prometheus_data:
+    name: aerostream-prometheus-data
+  grafana_data:
+    name: aerostream-grafana-data

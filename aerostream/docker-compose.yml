@@ -1,0 +1,146 @@
+###############################################
+# AeroStream – Docker Compose
+#
+# Runs the complete platform:
+#   - MediaMTX streaming server
+#   - FastAPI backend API
+#   - Prometheus metrics
+#   - Grafana dashboards
+#   - Node Exporter (VM metrics)
+#   - cAdvisor (container metrics)
+#
+# Usage:
+#   docker compose up -d --build
+#
+# Set VM_IP before starting:
+#   export VM_IP=$(curl -s http://metadata.google.internal/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip -H "Metadata-Flavor: Google")
+#   docker compose up -d --build
+#
+# For local development:
+#   VM_IP=127.0.0.1 docker compose up -d --build
+###############################################
+
+version: "3.9"
+
+services:
+
+  # ── Streaming Server (MediaMTX) ────────────────────────────
+  streaming-server:
+    build: ./streaming-server
+    container_name: aerostream-streaming
+    network_mode: host
+    restart: unless-stopped
+    labels:
+      app: aerostream
+      component: streaming
+
+  # ── Backend API (FastAPI) ──────────────────────────────────
+  backend:
+    build: ./backend
+    container_name: aerostream-backend
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - VM_IP=${VM_IP:-127.0.0.1}
+      - HOST=0.0.0.0
+      - PORT=8000
+      - LOG_LEVEL=INFO
+      - RTMP_PORT=1935
+      - RTSP_PORT=8554
+      - WEBRTC_PORT=8889
+    depends_on:
+      - streaming-server
+    labels:
+      app: aerostream
+      component: backend
+
+  # ── Prometheus ─────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: aerostream-prometheus
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=15d"
+      - "--web.enable-lifecycle"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    labels:
+      app: aerostream
+      component: monitoring
+
+  # ── Grafana ────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: aerostream-grafana
+    restart: unless-stopped
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/aerostream-dashboard.json
+    volumes:
+      - ./monitoring/grafana/datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ./monitoring/grafana/dashboard.yml:/etc/grafana/provisioning/dashboards/dashboard.yml:ro
+      - ./monitoring/grafana/aerostream-dashboard.json:/var/lib/grafana/dashboards/aerostream-dashboard.json:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    labels:
+      app: aerostream
+      component: monitoring
+
+  # ── Node Exporter (VM metrics) ─────────────────────────────
+  node-exporter:
+    image: prom/node-exporter:v1.8.1
+    container_name: aerostream-node-exporter
+    restart: unless-stopped
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--path.rootfs=/rootfs"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    ports:
+      - "9100:9100"
+    pid: host
+    labels:
+      app: aerostream
+      component: monitoring
+
+  # ── cAdvisor (container metrics) ───────────────────────────
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: aerostream-cadvisor
+    restart: unless-stopped
+    privileged: true
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    ports:
+      - "8080:8080"
+    devices:
+      - /dev/kmsg
+    labels:
+      app: aerostream
+      component: monitoring
+
+volumes:
+  prometheus_data:
+    name: aerostream-prometheus-data
+  grafana_data:
+    name: aerostream-grafana-data

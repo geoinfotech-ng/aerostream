@@ -1,0 +1,74 @@
+###############################################
+# AeroStream – Prometheus Configuration
+###############################################
+
+global:
+  # How frequently to scrape targets.
+  scrape_interval: 15s
+  # How frequently to evaluate alerting rules.
+  evaluation_interval: 15s
+  # Attach these labels to every time series and alert.
+  external_labels:
+    environment: "production"
+    platform: "aerostream"
+
+###############################################
+# Scrape Configurations
+###############################################
+
+scrape_configs:
+
+  # ── Prometheus self-monitoring ─────────────────────────────
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]
+        labels:
+          component: "monitoring"
+
+  # ── Node Exporter (VM hardware & OS metrics) ───────────────
+  #    CPU, memory, disk, network, filesystem, load average
+  - job_name: "node-exporter"
+    scrape_interval: 10s
+    static_configs:
+      - targets: ["node-exporter:9100"]
+        labels:
+          component: "infrastructure"
+
+  # ── MediaMTX streaming server metrics ──────────────────────
+  #    MediaMTX exposes a metrics endpoint on its API port
+  #    when the API is enabled (api: yes in mediamtx.yml).
+  #    Metrics include active paths, readers, bytes in/out.
+  - job_name: "mediamtx"
+    scrape_interval: 10s
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["host.docker.internal:9997"]
+        labels:
+          component: "streaming"
+    # If the host network alias isn't available, fall back to
+    # the Docker bridge gateway (typically 172.17.0.1).
+    # Uncomment the line below and remove host.docker.internal
+    # if needed:
+    #   - targets: ["172.17.0.1:9997"]
+
+  # ── FastAPI backend metrics ────────────────────────────────
+  #    The /health endpoint confirms the backend is alive.
+  #    If you add prometheus-fastapi-instrumentator later,
+  #    point this at /metrics instead.
+  - job_name: "backend"
+    scrape_interval: 15s
+    metrics_path: /health
+    static_configs:
+      - targets: ["host.docker.internal:8000"]
+        labels:
+          component: "backend"
+
+  # ── cAdvisor (container-level metrics) ─────────────────────
+  #    CPU, memory, network, and I/O per container.
+  #    Only active if cAdvisor is running (see docker-compose).
+  - job_name: "cadvisor"
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["cadvisor:8080"]
+        labels:
+          component: "containers"

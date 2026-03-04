@@ -1,0 +1,119 @@
+###############################################
+# AeroStream – MediaMTX Configuration
+#
+# This config is optimised for low-latency live
+# streaming of DJI drone controller feeds.
+#
+# OBS pushes RTMP → MediaMTX auto-converts to
+# RTSP + WebRTC for viewers.
+###############################################
+
+###############################################
+# Global settings -> General
+###############################################
+
+# Level of the log messages (error, warn, info, debug).
+logLevel: info
+# Destinations of log messages (stdout, file, syslog).
+logDestinations: [stdout]
+
+###############################################
+# Global settings -> API
+###############################################
+
+# Enable the HTTP API for health checks and path inspection.
+api: yes
+apiAddress: :9997
+
+###############################################
+# Global settings -> RTSP server
+###############################################
+
+# Enable RTSP for internal / low-latency playback (VLC, ffplay, GStreamer).
+rtsp: yes
+# Address of the RTSP TCP listener.
+rtspAddress: :8554
+# Supported transport protocols. TCP is more firewall-friendly;
+# UDP gives slightly lower latency on clean networks.
+protocols: [tcp, udp]
+# Address of the UDP/RTP listener.
+rtpAddress: :8000
+# Address of the UDP/RTCP listener.
+rtcpAddress: :8001
+
+###############################################
+# Global settings -> RTMP server
+###############################################
+
+# Enable RTMP ingest so OBS can push streams.
+rtmp: yes
+# Address of the RTMP listener.
+rtmpAddress: :1935
+
+###############################################
+# Global settings -> HLS server
+###############################################
+
+# HLS is disabled to keep latency as low as possible.
+# Re-enable if you need browser playback without WebRTC support.
+hls: no
+
+###############################################
+# Global settings -> WebRTC server
+###############################################
+
+# Enable WebRTC for ultra-low-latency browser playback.
+webrtc: yes
+# HTTP listener that serves the WHEP endpoint and built-in player page.
+webrtcAddress: :8889
+# UDP port used for ICE connectivity checks and media transport.
+webrtcICEUDPMuxAddress: :8189
+
+# Public STUN servers help WebRTC clients discover their own
+# public IP when behind NAT.  Add a TURN server here if viewers
+# are behind restrictive firewalls.
+webrtcICEServers:
+  - url: stun:stun.l.google.com:19302
+
+###############################################
+# Global settings -> SRT server
+###############################################
+
+# SRT is disabled by default.  Enable if you want SRT ingest later.
+srt: no
+
+###############################################
+# Global settings -> Performance tuning
+###############################################
+
+# Larger buffers improve stability on congested or variable links.
+readBufferCount: 2048
+writeQueueSize: 2048
+
+###############################################
+# Path defaults
+###############################################
+
+# Settings in "pathDefaults" are applied to every path unless
+# overridden in "paths".
+pathDefaults:
+  # Accept streams published by any RTSP / RTMP / WebRTC / SRT client.
+  source: publisher
+
+  # How long to wait for a publisher before returning an error to readers.
+  sourceOnDemandStartTimeout: 10s
+  sourceOnDemandCloseAfter: 10s
+
+  # Maximum number of readers per path (0 = unlimited).
+  maxReaders: 0
+
+###############################################
+# Paths
+###############################################
+
+# The "all_others" key is a wildcard that matches every path not
+# explicitly listed.  Because OBS publishes to /live/STREAM_KEY,
+# this wildcard auto-creates paths on first publish — no per-drone
+# configuration is needed.
+paths:
+  all_others:
